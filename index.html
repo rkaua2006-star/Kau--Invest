@@ -28,8 +28,9 @@ body{background:radial-gradient(ellipse at 50% -15%,#18243b 0,transparent 42%),v
 <section class="hero"><div class="eyebrow">Saldo disponível</div><div id="balance" class="balance">R$ 0,00</div><div class="small">Seu painel financeiro, salvo neste dispositivo.</div><div class="row" style="margin-top:16px"><div class="mini"><div class="eyebrow">Entradas</div><div id="income" class="v positive">R$ 0,00</div></div><div class="mini"><div class="eyebrow">Saídas</div><div id="expense" class="v negative">R$ 0,00</div></div></div></section>
 <div class="actions"><button class="action" onclick="openModal('out')">− Adicionar gasto</button><button class="action alt" onclick="openModal('in')">＋ Entrada</button></div><button class="secondary" style="margin:0 0 14px;background:#17243d;border-color:#30466f" onclick="document.getElementById('receiptInput').click()">📷 Adicionar gasto por print</button>
 <div class="grid"><div class="card"><div class="title">💳 Cartão</div><div id="cardTotal" class="big">R$ 0,00</div><div id="cardSub" class="small">0 lançamentos</div></div><div class="card"><div class="title">📅 Próximas</div><div id="upcoming" class="big">R$ 0,00</div><div class="small">contas planejadas</div></div></div>
-<div class="tabs"><button class="tab active" onclick="showSection('home',this)">Visão geral</button><button class="tab" onclick="showSection('entries',this)">Lançamentos</button><button class="tab" onclick="showSection('pots',this)">Potes</button><button class="tab" onclick="showSection('bills',this)">Contas</button><button class="tab" onclick="showSection('settings',this)">Dados</button></div>
+<div class="tabs"><button class="tab active" onclick="showSection('home',this)">Visão geral</button><button class="tab" onclick="showSection('entries',this)">Lançamentos</button><button class="tab" onclick="showSection('chat',this)">Chat</button><button class="tab" onclick="showSection('pots',this)">Potes</button><button class="tab" onclick="showSection('bills',this)">Contas</button><button class="tab" onclick="showSection('settings',this)">Dados</button></div>
 <section id="home"><div class="card section"><div class="title">📊 Gastos por categoria</div><canvas id="chart" width="500" height="220"></canvas><div id="stats"></div></div><div class="card section"><div class="title">🧾 Últimos lançamentos</div><div id="recent"></div></div><div class="notice">💡 <b>Resumo:</b> acompanhe o que entra, o que sai e quanto está comprometido. Os dados ficam no aparelho e podem ser exportados a qualquer momento.</div></section>
+<section id="chat" class="hidden"><div class="card section"><div class="title">💬 Assistente financeiro</div><div class="small" style="margin-bottom:12px">Escreva um gasto ou faça uma pergunta. Ex.: Ailos: 2631 ou Gastei 25 no lanche.</div><div id="chatMessages" style="display:flex;flex-direction:column;gap:9px;min-height:180px;max-height:48vh;overflow:auto;padding:4px 0 12px"><div class="notice">Oi! Posso registrar gastos e consultar seu resumo. Os lançamentos só são salvos depois da sua confirmação.</div></div><div style="display:flex;gap:8px"><input id="chatInput" aria-label="Mensagem" placeholder="Ex.: Ailos: 2631" style="min-width:0;flex:1;background:#0b111b;border:1px solid var(--line);color:#fff;padding:14px;border-radius:14px"><button class="action" style="padding:0 17px" onclick="sendChat()">Enviar</button></div></div></section>
 <section id="entries" class="hidden"><div class="card section"><div class="title">🧾 Todos os lançamentos</div><div id="allEntries"></div></div></section>
 <section id="bills" class="hidden"><div class="card section"><div class="title">🔔 Contas a pagar</div><div id="billSummary" class="notice"></div><div id="billsList"></div><button class="secondary" onclick="addBill()">＋ Adicionar conta</button><button class="secondary" onclick="requestNotifications()">🔔 Ativar notificações</button></div></section>
 <section id="pots" class="hidden"><div class="card section"><div class="title">🫙 Seus potes</div><div id="potsList"></div><button class="secondary" onclick="addPot()">＋ Criar pote</button></div></section>
@@ -105,7 +106,56 @@ function depositPot(i){let v=parseFloat(prompt('Quanto adicionar ao pote?','50')
 function exportData(){let blob=new Blob([JSON.stringify({entries,pots,bills,exportedAt:new Date().toISOString()},null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='kaua-invest-backup.json';a.click();URL.revokeObjectURL(a.href)}
 function importData(){$('fileInput').click()}$('fileInput').addEventListener('change',e=>{let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let d=JSON.parse(r.result);if(!Array.isArray(d.entries)||!Array.isArray(d.pots))throw 0;entries=d.entries;pots=d.pots;bills=Array.isArray(d.bills)?d.bills:[];save();render();alert('Backup importado com sucesso.')}catch{alert('Arquivo de backup inválido.')}};r.readAsText(f);e.target.value=''})
 function resetData(){if(confirm('Apagar todos os lançamentos, potes e contas deste aparelho? Essa ação não pode ser desfeita. Exporte um backup antes, se quiser guardar seus dados.')){entries=[];pots=[];bills=[];save();render();alert('Tudo limpo! O Kauã Invest está pronto para você começar do zero.')}}
-function showSection(id,btn){['home','entries','pots','bills','settings'].forEach(x=>$(x).classList.toggle('hidden',x!==id));document.querySelectorAll('.tab,.nav button').forEach(b=>b.classList.remove('active'));if(btn)btn.classList.add('active');window.scrollTo({top:0,behavior:'smooth'})}
+function showSection(id,btn){['home','entries','chat','pots','bills','settings'].forEach(x=>$(x).classList.toggle('hidden',x!==id));document.querySelectorAll('.tab,.nav button').forEach(b=>b.classList.remove('active'));if(btn)btn.classList.add('active');window.scrollTo({top:0,behavior:'smooth'})}
 function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
+
+let chatPending=null;
+function chatBubble(message,who='bot',extra=''){
+ const box=document.createElement('div');box.style.cssText='align-self:'+(who==='user'?'flex-end':'flex-start')+';max-width:92%;background:'+(who==='user'?'#263b68':'#1a2636')+';border:1px solid var(--line);border-radius:15px;padding:11px 13px;font-size:14px;line-height:1.4;white-space:pre-wrap';
+ box.textContent=message;
+ if(extra)box.insertAdjacentHTML('beforeend',extra);
+ $('chatMessages').appendChild(box);$('chatMessages').scrollTop=$('chatMessages').scrollHeight;
+}
+function chatReply(message){chatBubble(message,'bot')}
+function sendChat(){
+ const input=$('chatInput'),raw=input.value.trim();if(!raw)return;input.value='';chatBubble(raw,'user');
+ const q=raw.toLocaleLowerCase('pt-BR');
+ if(/quanto.*(gastei|gastou|despesa)|total.*gasto/.test(q)){chatReply('Até agora, suas despesas registradas somam '+br(totals().expense)+'.');return}
+ if(/quanto.*(tenho|sobrou|dispon[ií]vel)|meu saldo/.test(q)){chatReply('Seu saldo calculado pelas entradas e saídas cadastradas é '+br(totals().balance)+'.');return}
+ if(/paguei/.test(q)){
+  const name=(raw.match(/paguei\s+([a-zá-ú ]+)/i)||[])[1]?.trim();
+  const amount=(raw.match(/(?:r\$\s*)?([0-9]+(?:[.,][0-9]{1,2})?)/i)||[])[1];
+  const bill=name&&bills.find(b=>b.name.toLowerCase().includes(name.toLowerCase().split(' ')[0])&&!b.paid);
+  if(bill){bill.paid=true;save();render();chatReply('Marquei '+bill.name+' como paga ('+br(bill.value)+').');return}
+  if(name&&amount){chatReply('Não encontrei uma conta pendente com esse nome. Cadastre primeiro em Contas para eu conseguir marcar como paga.');return}
+  chatReply('Qual conta você pagou? Ex.: Paguei Ailos.');return;
+ }
+ const match=raw.match(/^(.*?)\s*:\s*(?:r\$\s*)?([0-9][0-9.]*[,\.]?[0-9]{0,2})\s*$/i)
+   || raw.match(/(?:gastei|comprei|paguei)\s+(?:r\$\s*)?([0-9][0-9.]*[,\.]?[0-9]{0,2})\s+(?:no|na|em|de)\s+(.+)/i);
+ let desc='',amountText='';
+ if(match&&match.length===3){
+  if(/^(gastei|comprei|paguei)$/i.test(match[1])){amountText=match[1];desc=match[2]}else{desc=match[1].trim();amountText=match[2]}
+ }
+ if(!desc){
+  const m=raw.match(/(?:gastei|comprei)\s+(?:r\$\s*)?([0-9][0-9.]*[,\.]?[0-9]{0,2})\s+(?:no|na|em|de)\s+(.+)/i);
+  if(m){amountText=m[1];desc=m[2].trim()}
+ }
+ if(desc&&amountText){
+  const value=Number(amountText.replace(/\./g,'').replace(',','.'));
+  if(Number.isFinite(value)&&value>0){
+   const low=desc.toLowerCase();const cat=/mercado|lanche|almo[cç]|comida|restaurante|padaria/.test(low)?'Alimentação':/gasolina|uber|ônibus|transporte/.test(low)?'Transporte':/ailos|cart[aã]o|fatura|conta/.test(low)?'Contas':'Outros';
+   const method=/ailos|cart[aã]o|fatura/.test(low)?'Cartão':'Pix';
+   chatPending={desc,cat,value,method};
+   chatReply('Entendi: '+desc+' · '+br(value)+' · '+cat+'. Quer salvar esse lançamento?');
+   const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;margin-top:10px';
+   const yes=document.createElement('button');yes.className='action';yes.textContent='Confirmar';yes.onclick=()=>{if(!chatPending)return;entries.push({...chatPending,value:-chatPending.value,date:new Date().toISOString().slice(0,10)});save();render();chatPending=null;actions.remove();chatReply('Pronto! Gasto registrado e painel atualizado.')};
+   const no=document.createElement('button');no.className='secondary';no.textContent='Cancelar';no.onclick=()=>{chatPending=null;actions.remove();chatReply('Tudo bem, não salvei nada.')};
+   actions.append(yes,no);$('chatMessages').appendChild(actions);return;
+  }
+ }
+ chatReply('Não consegui entender esse comando. Tente “Ailos: 2631”, “Gastei 25 no lanche” ou “Quanto já gastei?”.');
+}
+$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat()});
+
 render();window.addEventListener('resize',draw);setTimeout(checkBillNotifications,1200);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js');
 </script></body></html>
