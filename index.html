@@ -111,13 +111,12 @@ function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;',
 
 let chatPending=null;
 let chatPhotoFile=null,chatPhotoUrl=null;
-function clearChatPhoto(){chatPhotoFile=null;if(chatPhotoUrl)URL.revokeObjectURL(chatPhotoUrl);chatPhotoUrl=null;$('chatPhotoPreview').classList.add('hidden');$('chatImageInput').value=''}
+function clearChatPhoto(){chatPhotoFile=null;chatPhotoUrl=null;$('chatPhotoPreview').classList.add('hidden');$('chatImageInput').value=''}
 $('chatImageInput').addEventListener('change',e=>{
  const file=e.target.files[0];if(!file)return;
  if(!file.type.startsWith('image/')){alert('Escolha uma imagem.');return}
- if(chatPhotoUrl)URL.revokeObjectURL(chatPhotoUrl);
- chatPhotoFile=file;chatPhotoUrl=URL.createObjectURL(file);
- $('chatPhotoThumb').src=chatPhotoUrl;$('chatPhotoPreview').classList.remove('hidden');
+ chatPhotoFile=file;
+ const reader=new FileReader();reader.onload=()=>{chatPhotoUrl=reader.result;$('chatPhotoThumb').src=chatPhotoUrl;$('chatPhotoPreview').classList.remove('hidden')};reader.readAsDataURL(file);
 });
 function chatBubble(message,who='bot',extra=''){
  const box=document.createElement('div');box.style.cssText='align-self:'+(who==='user'?'flex-end':'flex-start')+';max-width:92%;background:'+(who==='user'?'#263b68':'#1a2636')+';border:1px solid var(--line);border-radius:15px;padding:11px 13px;font-size:14px;line-height:1.4;white-space:pre-wrap';
