@@ -30,7 +30,7 @@ body{background:radial-gradient(ellipse at 50% -15%,#18243b 0,transparent 42%),v
 <div class="grid"><div class="card"><div class="title">💳 Cartão</div><div id="cardTotal" class="big">R$ 0,00</div><div id="cardSub" class="small">0 lançamentos</div></div><div class="card"><div class="title">📅 Próximas</div><div id="upcoming" class="big">R$ 0,00</div><div class="small">contas planejadas</div></div></div>
 <div class="tabs"><button class="tab active" onclick="showSection('home',this)">Visão geral</button><button class="tab" onclick="showSection('entries',this)">Lançamentos</button><button class="tab" onclick="showSection('chat',this)">Chat</button><button class="tab" onclick="showSection('pots',this)">Potes</button><button class="tab" onclick="showSection('bills',this)">Contas</button><button class="tab" onclick="showSection('settings',this)">Dados</button></div>
 <section id="home"><div class="card section"><div class="title">📊 Gastos por categoria</div><canvas id="chart" width="500" height="220"></canvas><div id="stats"></div></div><div class="card section"><div class="title">🧾 Últimos lançamentos</div><div id="recent"></div></div><div class="notice">💡 <b>Resumo:</b> acompanhe o que entra, o que sai e quanto está comprometido. Os dados ficam no aparelho e podem ser exportados a qualquer momento.</div></section>
-<section id="chat" class="hidden"><div class="card section"><div class="title">💬 Assistente financeiro</div><div class="small" style="margin-bottom:12px">Escreva um gasto ou faça uma pergunta. Ex.: Ailos: 2631 ou Gastei 25 no lanche.</div><div id="chatMessages" style="display:flex;flex-direction:column;gap:9px;min-height:180px;max-height:48vh;overflow:auto;padding:4px 0 12px"><div class="notice">Oi! Posso registrar gastos e consultar seu resumo. Os lançamentos só são salvos depois da sua confirmação.</div></div><div style="display:flex;gap:8px"><input id="chatInput" aria-label="Mensagem" placeholder="Ex.: Ailos: 2631" style="min-width:0;flex:1;background:#0b111b;border:1px solid var(--line);color:#fff;padding:14px;border-radius:14px"><button class="action" style="padding:0 17px" onclick="sendChat()">Enviar</button></div></div></section>
+<section id="chat" class="hidden"><div class="card section"><div class="title">💬 Assistente financeiro</div><div class="small" style="margin-bottom:12px">Escreva um gasto ou faça uma pergunta. Ex.: Ailos: 2631 ou Gastei 25 no lanche.</div><div id="chatMessages" style="display:flex;flex-direction:column;gap:9px;min-height:180px;max-height:48vh;overflow:auto;padding:4px 0 12px"><div class="notice">Oi! Posso registrar gastos e consultar seu resumo. Os lançamentos só são salvos depois da sua confirmação.</div></div><div id="chatPhotoPreview" class="hidden notice" style="margin:0 0 9px;padding:9px"><div style="display:flex;align-items:center;gap:10px"><img id="chatPhotoThumb" alt="Foto selecionada" style="width:58px;height:58px;object-fit:cover;border-radius:10px"><div class="small" style="flex:1">Foto pronta para anexar</div><button class="pill" onclick="clearChatPhoto()">Remover</button></div></div><div style="display:flex;gap:8px"><button class="action alt" aria-label="Anexar foto" title="Anexar foto" style="padding:0 15px" onclick="$('chatImageInput').click()">＋</button><input id="chatInput" aria-label="Mensagem" placeholder="Diga o que é a foto..." style="min-width:0;flex:1;background:#0b111b;border:1px solid var(--line);color:#fff;padding:14px;border-radius:14px"><button class="action" style="padding:0 17px" onclick="sendChat()">Enviar</button></div><input id="chatImageInput" type="file" accept="image/*" class="hidden"></div></section>
 <section id="entries" class="hidden"><div class="card section"><div class="title">🧾 Todos os lançamentos</div><div id="allEntries"></div></div></section>
 <section id="bills" class="hidden"><div class="card section"><div class="title">🔔 Contas a pagar</div><div id="billSummary" class="notice"></div><div id="billsList"></div><button class="secondary" onclick="addBill()">＋ Adicionar conta</button><button class="secondary" onclick="requestNotifications()">🔔 Ativar notificações</button></div></section>
 <section id="pots" class="hidden"><div class="card section"><div class="title">🫙 Seus potes</div><div id="potsList"></div><button class="secondary" onclick="addPot()">＋ Criar pote</button></div></section>
@@ -110,6 +110,15 @@ function showSection(id,btn){['home','entries','chat','pots','bills','settings']
 function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 
 let chatPending=null;
+let chatPhotoFile=null,chatPhotoUrl=null;
+function clearChatPhoto(){chatPhotoFile=null;if(chatPhotoUrl)URL.revokeObjectURL(chatPhotoUrl);chatPhotoUrl=null;$('chatPhotoPreview').classList.add('hidden');$('chatImageInput').value=''}
+$('chatImageInput').addEventListener('change',e=>{
+ const file=e.target.files[0];if(!file)return;
+ if(!file.type.startsWith('image/')){alert('Escolha uma imagem.');return}
+ if(chatPhotoUrl)URL.revokeObjectURL(chatPhotoUrl);
+ chatPhotoFile=file;chatPhotoUrl=URL.createObjectURL(file);
+ $('chatPhotoThumb').src=chatPhotoUrl;$('chatPhotoPreview').classList.remove('hidden');
+});
 function chatBubble(message,who='bot',extra=''){
  const box=document.createElement('div');box.style.cssText='align-self:'+(who==='user'?'flex-end':'flex-start')+';max-width:92%;background:'+(who==='user'?'#263b68':'#1a2636')+';border:1px solid var(--line);border-radius:15px;padding:11px 13px;font-size:14px;line-height:1.4;white-space:pre-wrap';
  box.textContent=message;
@@ -118,7 +127,14 @@ function chatBubble(message,who='bot',extra=''){
 }
 function chatReply(message){chatBubble(message,'bot')}
 function sendChat(){
- const input=$('chatInput'),raw=input.value.trim();if(!raw)return;input.value='';chatBubble(raw,'user');
+ const input=$('chatInput'),raw=input.value.trim();if(!raw&&!chatPhotoFile)return;input.value='';
+ if(chatPhotoFile){
+  const wrap=document.createElement('div');wrap.style.cssText='align-self:flex-end;max-width:88%;background:#263b68;border:1px solid var(--line);border-radius:15px;padding:10px';
+  const img=document.createElement('img');img.src=chatPhotoUrl;img.alt='Foto anexada';img.style.cssText='display:block;max-width:100%;max-height:220px;object-fit:contain;border-radius:10px;margin-bottom:7px';wrap.appendChild(img);
+  const caption=document.createElement('div');caption.textContent=raw||'Foto anexada';caption.style.fontSize='14px';wrap.appendChild(caption);$('chatMessages').appendChild(wrap);$('chatMessages').scrollTop=$('chatMessages').scrollHeight;
+  clearChatPhoto();
+ }else chatBubble(raw,'user');
+ if(!raw){chatReply('Recebi a foto na conversa deste aparelho. Escreva o que ela representa e, se for um gasto, informe também o valor.');return;}
  const q=raw.toLocaleLowerCase('pt-BR');
  if(/quanto.*(gastei|gastou|despesa)|total.*gasto/.test(q)){chatReply('Até agora, suas despesas registradas somam '+br(totals().expense)+'.');return}
  if(/quanto.*(tenho|sobrou|dispon[ií]vel)|meu saldo/.test(q)){chatReply('Seu saldo calculado pelas entradas e saídas cadastradas é '+br(totals().balance)+'.');return}
