@@ -48,9 +48,9 @@ let entries=JSON.parse(localStorage.getItem('kaua_entries_v2')||'null')||initial
 let bills=JSON.parse(localStorage.getItem('kaua_bills_v1')||'null')||[];
 let pots=JSON.parse(localStorage.getItem('kaua_pots_v2')||'null')||[{name:'Contas / obrigações',target:900,current:0},{name:'Dia a dia',target:700,current:0},{name:'Lazer',target:300,current:0},{name:'Reserva',target:300,current:333},{name:'Objetivos',target:332,current:0},{name:'Guardar',target:400,current:0}];
 const $=id=>document.getElementById(id);const br=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});const save=()=>{localStorage.setItem('kaua_entries_v2',JSON.stringify(entries));localStorage.setItem('kaua_pots_v2',JSON.stringify(pots));localStorage.setItem('kaua_bills_v1',JSON.stringify(bills))};
-function totals(){let income=entries.filter(e=>e.value>0).reduce((a,e)=>a+e.value,0),expense=-entries.filter(e=>e.value<0).reduce((a,e)=>a+e.value,0);return {income,expense,balance:income-expense}}
+function totals(){let normal=entries.filter(e=>e.kind!=='adjustment'),income=normal.filter(e=>e.value>0).reduce((a,e)=>a+e.value,0),expense=-normal.filter(e=>e.value<0).reduce((a,e)=>a+e.value,0),adjustments=entries.filter(e=>e.kind==='adjustment').reduce((a,e)=>a+Number(e.value||0),0);return {income,expense,balance:income-expense+adjustments,adjustments}}
 function render(){let t=totals();$('balance').textContent=br(t.balance);$('balance').className='balance '+(t.balance<0?'negative':'positive');$('income').textContent=br(t.income);$('expense').textContent=br(t.expense);let cards=entries.filter(e=>e.value<0&&e.method==='Cartão');let ct=-cards.reduce((a,e)=>a+e.value,0);$('cardTotal').textContent=br(ct);$('cardSub').textContent=cards.length+' lançamento'+(cards.length===1?'':'s');$('upcoming').textContent=br(entries.filter(e=>e.value<0&&new Date(e.date)>=new Date()).reduce((a,e)=>a-e.value,0));renderEntries();renderPots();renderBills();renderHomePending();draw();}
-function row(e){return `<div class="item"><div class="left"><div class="bubble">${e.value<0?'↘':'↗'}</div><div><div class="desc">${esc(e.desc)}</div><div class="sub">${esc(e.cat)} · ${esc(e.method)} · ${new Date(e.date+'T12:00').toLocaleDateString('pt-BR')}</div></div></div><div class="amt ${e.value<0?'out':'in'}">${e.value<0?'−':'+'}${br(Math.abs(e.value))}</div></div>`}
+function row(e){return `<div class="item"><div class="left"><div class="bubble">${e.kind==='adjustment'?'⚖':e.value<0?'↘':'↗'}</div><div><div class="desc">${esc(e.desc)}</div><div class="sub">${esc(e.kind==='adjustment'?'Ajuste de saldo':e.cat)} · ${esc(e.method||'—')} · ${new Date(e.date+'T12:00').toLocaleDateString('pt-BR')}</div></div></div><div class="amt ${e.value<0?'out':'in'}">${e.value<0?'−':'+'}${br(Math.abs(e.value))}</div></div>`}
 function renderEntries(){$('recent').innerHTML=entries.length?entries.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6).map(row).join(''):'<div class="empty">Nenhum lançamento ainda.</div>';$('allEntries').innerHTML=entries.length?entries.slice().sort((a,b)=>b.date.localeCompare(a.date)).map((e,i)=>row(e)+`<button class="secondary" onclick="deleteEntry(${entries.indexOf(e)})">Excluir este lançamento</button>`).join(''):'<div class="empty">Nenhum lançamento ainda.</div>'}
 function renderHomePending(){
  const today=new Date();today.setHours(0,0,0,0);
@@ -219,13 +219,13 @@ function amountNearLabel(text,labelPattern){
  return candidates[0].value;
 }
 function chooseOCRAmount(values,description){
- const unique=[...new Set(values.filter(v=>Number.isFinite(v)&&v>0))];
+ const unique=[...new Map(values.filter(v=>Number.isFinite(v.value)&&v.value>0).map(v=>[v.value,v])).values()];
  if(!unique.length){chatReply('Não encontrei valores legíveis nessa imagem. Nada foi registrado.');return}
  chatReply('Encontrei estes valores na imagem. Selecione exatamente qual deseja registrar:');
  const panel=document.createElement('div');panel.className='notice';panel.style.cssText='display:grid;gap:10px;margin-top:8px';
  const label=document.createElement('label');label.textContent='Valor identificado';panel.appendChild(label);
  const select=document.createElement('select');select.style.cssText='width:100%;background:#0b111b;border:1px solid var(--line);color:#fff;padding:13px;border-radius:12px;font-size:16px';
- unique.forEach((v,i)=>{const op=document.createElement('option');op.value=String(v);op.textContent=br(v)+' · opção '+(i+1);select.appendChild(op)});panel.appendChild(select);
+ unique.forEach((item,i)=>{const op=document.createElement('option');op.value=String(item.value);const context=String(item.context||'').trim().slice(0,58);op.textContent=br(item.value)+' · '+(context||('opção '+(i+1)));select.appendChild(op)});panel.appendChild(select);
  const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px';
  const yes=document.createElement('button');yes.className='action';yes.textContent='Usar este valor';yes.onclick=()=>{panel.remove();confirmChatExpense(description,Number(select.value))};
  const no=document.createElement('button');no.className='secondary';no.textContent='Cancelar';no.onclick=()=>{panel.remove();chatReply('Cancelado. Não registrei nada.')};
@@ -259,15 +259,23 @@ function confirmChatBill(name,value,due,historyValue=null){
  const no=document.createElement('button');no.className='secondary';no.textContent='Cancelar';no.onclick=()=>{panel.remove();chatReply('Tudo bem, não salvei a fatura.')};
  actions.append(yes,no);panel.appendChild(actions);$('chatMessages').appendChild(panel);$('chatMessages').scrollTop=$('chatMessages').scrollHeight;
 }
+function inferCategory(desc){const q=String(desc).toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g,'');const saved=JSON.parse(localStorage.getItem('kaua_category_rules_v1')||'{}');for(const key of Object.keys(saved))if(q.includes(key))return saved[key];if(/mercado|lanche|almoco|comida|restaurante|padaria|ifood/.test(q))return 'Alimentação';if(/uber|gasolina|combustivel|onibus|estacionamento/.test(q))return 'Transporte';if(/netflix|cinema|jogo|bar|show/.test(q))return 'Lazer';if(/ailos|cartao|fatura|conta|boleto/.test(q))return 'Contas';if(/farmacia|medico|consulta/.test(q))return 'Saúde';if(/roupa|tenis|compra/.test(q))return 'Compras';return 'Outros'}
 function confirmChatExpense(desc,value){
- const cat=/mercado|lanche|almo[cç]|comida|restaurante|padaria/.test(desc.toLowerCase())?'Alimentação':/ailos|cart[aã]o|fatura|conta/.test(desc.toLowerCase())?'Contas':'Outros';
+ const cat=inferCategory(desc);
  const method=/ailos|cart[aã]o|fatura/.test(desc.toLowerCase())?'Cartão':'Pix';
  chatPending={desc,cat,value,method};
  chatReply('Identifiquei '+desc+' · '+br(value)+'. Quer registrar como gasto?');
  const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;margin-top:10px';
- const yes=document.createElement('button');yes.className='action';yes.textContent='Confirmar';yes.onclick=()=>{if(!chatPending)return;entries.push({...chatPending,value:-chatPending.value,date:new Date().toISOString().slice(0,10)});save();render();chatPending=null;actions.remove();chatReply('Gasto registrado e painel atualizado.')};
+ const yes=document.createElement('button');yes.className='action';yes.textContent='Confirmar';yes.onclick=()=>{if(!chatPending)return;const pending=chatPending,day=new Date().toISOString().slice(0,10);const duplicate=entries.find(e=>e.kind!=='adjustment'&&Number(e.value)===-Number(pending.value)&&String(e.date)===day&&String(e.desc).toLowerCase()===String(pending.desc).toLowerCase());if(duplicate&&!confirm('Já existe um lançamento igual hoje. Deseja registrar mesmo assim?'))return;entries.push({...pending,value:-Math.abs(pending.value),date:day});save();const ruleKey=String(pending.desc).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();if(ruleKey&&pending.cat!=='Outros'){const rules=JSON.parse(localStorage.getItem('kaua_category_rules_v1')||'{}');rules[ruleKey]=pending.cat;localStorage.setItem('kaua_category_rules_v1',JSON.stringify(rules))}render();chatPending=null;actions.remove();chatReply('Gasto registrado e painel atualizado.')};
  const no=document.createElement('button');no.className='secondary';no.textContent='Cancelar';no.onclick=()=>{chatPending=null;actions.remove();chatReply('Tudo bem, não salvei nada.')};
  actions.append(yes,no);$('chatMessages').appendChild(actions);
+}
+function confirmChatAdjustment(value){
+ const amount=Math.abs(Number(value));if(!Number.isFinite(amount)||amount<=0){chatReply('Informe um valor válido.');return}
+ chatReply('Vou ajustar seu saldo inicial para −'+br(amount)+'. Isso não será contado como gasto nem como entrada. Confirma?');
+ const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;margin-top:10px';
+ const yes=document.createElement('button');yes.className='action';yes.textContent='Confirmar ajuste';yes.onclick=()=>{entries.push({desc:'Ajuste de saldo inicial',cat:'Ajuste',method:'Saldo inicial',value:-amount,date:new Date().toISOString().slice(0,10),kind:'adjustment'});save();render();actions.remove();chatReply('Saldo inicial negativo registrado. O valor foi aplicado ao saldo sem inflar seus gastos.')};
+ const no=document.createElement('button');no.className='secondary';no.textContent='Cancelar';no.onclick=()=>{actions.remove();chatReply('Cancelado. Não alterei seu saldo.')};actions.append(yes,no);$('chatMessages').appendChild(actions);
 }
 async function sendChat(){
  const input=$('chatInput'),raw=input.value.trim(),photo=chatPhotoFile,photoUrl=chatPhotoUrl;
@@ -293,7 +301,7 @@ async function sendChat(){
      confirmChatExpense('Cartão Ailos',explicitAmount);return;
     }
     if(currentValue!==null){
-     const allAmounts=parseBRLValues(text).map(item=>item.value);
+     const allAmounts=parseBRLValues(text).map(item=>({...item,context:(lines.find(line=>line.includes(item.raw))||'Valor identificado')}));
      chooseOCRAmount(allAmounts,'Cartão Ailos');return;
     }
     chatReply('Reconheci o resumo do Ailos, mas não consegui confirmar o valor de KAUA BARBOSA. Não vou usar o valor de “Outros lançamentos” como dívida atual. Tente uma captura mais nítida ou confira manualmente.');
@@ -305,8 +313,8 @@ async function sendChat(){
     const invoiceLines=text.split(/\r?\n/).filter(line=>/total|valor a pagar|total da fatura|total desta fatura/i.test(line));
     invoiceLines.forEach(line=>parseBRLValues(line).forEach(item=>candidates.push(item.value)));
     if(!candidates.length)parseBRLValues(text).forEach(item=>candidates.push(item.value));
-    const allAmounts=parseBRLValues(text).map(item=>item.value);
-    const choices=allAmounts.length?allAmounts:candidates;
+    const allAmounts=parseBRLValues(text).map(item=>({...item,context:(lines.find(line=>line.includes(item.raw))||'Valor identificado')}));
+    const choices=allAmounts.length?allAmounts:candidates.map(value=>({value,context:'Total identificado'}));
     if(choices.length){chooseOCRAmount(choices,/nubank/i.test(text+' '+raw)?'Cartão Nubank':/ailos/i.test(text+' '+raw)?'Cartão Ailos':'Cartão de crédito');return}
     chatReply('Reconheci que parece ser uma fatura, mas não consegui identificar valores com segurança. Não cadastrei nada.');
     return;
@@ -322,7 +330,8 @@ async function sendChat(){
  const monthIncome=monthEntries.filter(e=>Number(e.value)>0).reduce((a,e)=>a+Number(e.value),0);
  const pendingBills=bills.filter(b=>!b.paid),pendingTotal=pendingBills.reduce((a,b)=>a+Number(b.value||0),0);
  if(/^(oi|ola|bom dia|boa tarde|boa noite|eai|e ai)[!. ]*$/.test(q)){chatReply('Oi! 😊 Estou aqui para cuidar da parte financeira com você. Posso consultar seu saldo, gastos deste mês, categorias, contas e metas. Também posso preparar um lançamento para você confirmar. O que vamos ver?');return}
- if(/ajuda|o que voce faz|como voce funciona|comandos/.test(q)){chatReply('Posso ajudar com:\n• “Quanto gastei este mês?”\n• “Quanto entrou este mês?”\n• “Quanto tenho de saldo?”\n• “Mostra meus gastos com alimentação”\n• “Quais contas estão pendentes?”\n• “Como estão meus potes?”\n• “Gastei 25 no lanche” (vou pedir confirmação antes de salvar).\nVocê também pode mandar uma foto de fatura para eu tentar ler.');return}
+ if(/ajuda|o que voce faz|como voce funciona|comandos/.test(q)){chatReply('Posso ajudar com:\n• “Quanto gastei este mês?”\n• “Quanto entrou este mês?”\n• “Quanto tenho de saldo?”\n• “Mostra meus gastos com alimentação”\n• “Quais contas estão pendentes?”\n• “Como estão meus potes?”\n• “Gastei 25 no lanche” (vou pedir confirmação antes de salvar).\n• “Registrar saldo negativo de 150”.\n• “Não salva, só analisa”.\nVocê também pode mandar uma foto de fatura e escolher o valor encontrado.');return}
+ if(/(analisa|so analisar|nao salva|não salva|apenas analisar)/.test(q)){chatReply('Claro. Posso analisar sem salvar nada. Envie a imagem ou descreva o lançamento e vou apenas explicar os valores encontrados.');return}
  if(/(quanto|total|soma).*(gastei|gastos|despesas)|gastos deste mes|gastos do mes|quanto saiu/.test(q)){chatReply('Neste mês, seus gastos registrados somam '+br(monthExpenses)+'. No histórico inteiro, suas saídas somam '+br(totals().expense)+'.');return}
  if(/(quanto|total|soma).*(entrou|recebi|ganhei)|entradas deste mes|entradas do mes/.test(q)){chatReply('Neste mês, você registrou '+br(monthIncome)+' em entradas. No histórico inteiro, suas entradas somam '+br(totals().income)+'.');return}
  if(/(saldo|quanto tenho|quanto sobrou|dinheiro disponivel)/.test(q)){chatReply('Pelos lançamentos cadastrados, seu saldo calculado é '+br(totals().balance)+'. Esse valor considera somente o que foi registrado no aplicativo.');return}
@@ -331,7 +340,7 @@ async function sendChat(){
  const categories=['Alimentação','Transporte','Lazer','Contas','Compras','Pessoal','Saúde','Educação','Outros'];
  if(/gasto|gastos|quanto|categoria|despesa/.test(q)){const cat=categories.find(c=>q.includes(c.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')));if(cat){const sum=monthEntries.filter(e=>Number(e.value)<0&&String(e.cat).toLowerCase()===cat.toLowerCase()).reduce((a,e)=>a-Number(e.value),0);chatReply('Neste mês, seus gastos registrados em '+cat+' somam '+br(sum)+'.');return}}
  // Comando simples: “registrar 2.631,72 de cartão” (com ou sem foto).
- if(q.includes('saldo negativo')){const negAmount=raw?parseBRLValues(raw).map(x=>x.value)[0]:null;if(negAmount){confirmChatExpense('Saldo negativo inicial',negAmount);return}else{chatReply('Informe o valor, por exemplo: “registrar saldo negativo de 150”.');return}}
+ if(q.includes('saldo negativo')){const part=raw.match(/saldo\s+negativo(?:\s+(?:de|em))?\s*(?:r\$\s*)?([\d.]+(?:,\d{1,2})?|\d+(?:\.\d{1,2})?)/i);const negAmount=part?Number(part[1].replace(/\./g,'').replace(',','.')):parseBRLValues(raw).map(x=>x.value)[0];if(Number.isFinite(negAmount)&&negAmount>0){confirmChatAdjustment(-negAmount);return}else{chatReply('Informe o valor, por exemplo: “registrar saldo negativo de 150”.');return}}
  const registerAmount=raw?parseBRLValues(raw).map(x=>x.value)[0]:null;
  if(registerAmount&&/(registrar|registra|lancar|lanca|adicionar|adiciona)/i.test(raw)&&/(cart[aã]o|cr[eé]dito)/i.test(raw)){
   confirmChatExpense(/ailos/i.test(raw)?'Cartão Ailos':'Cartão de crédito',registerAmount);return;
@@ -345,7 +354,7 @@ async function sendChat(){
  if(m){const value=Number(m[1].replace(/\./g,'').replace(',','.'));if(value>0){confirmChatExpense(m[2].trim(),value);return}}
  const match=raw.match(/^(.*?)\\s*:\\s*(?:r\\$\\s*)?([0-9][0-9.]*[,\\.]?[0-9]{0,2})\\s*$/i);
  if(match){const value=Number(match[2].replace(/\./g,'').replace(',','.'));if(value>0){confirmChatExpense(match[1].trim(),value);return}}
- chatReply('Quero te ajudar, mas ainda não entendi esse pedido. 😊\nVocê pode perguntar sobre saldo, gastos do mês, entradas, categorias, contas pendentes ou potes. Para registrar um gasto, escreva por exemplo: “Gastei 25 no lanche”.');
+ chatReply('Quero te ajudar, mas ainda não entendi esse pedido. 😊\nVocê pode perguntar sobre saldo, gastos do mês, entradas, categorias, contas pendentes ou potes. Para registrar, escreva “Gastei 25 no lanche” ou “Registrar saldo negativo de 150”. Sempre vou pedir confirmação antes de salvar.');
 }
 $('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat()});
 
