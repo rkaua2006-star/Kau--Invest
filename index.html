@@ -85,20 +85,22 @@ function openModal(type){$('modal').style.display='flex';$('type').value=type||'
 function saveEntry(){let desc=$('desc').value.trim(),v=parseFloat($('value').value.replace(/\./g,'').replace(',','.'));if(!desc||!Number.isFinite(v)||v<=0){alert('Preencha descrição e valor.');return}let sign=$('type').value==='in'?1:-1;entries.push({desc,cat:$('cat').value,value:sign*v,date:$('date').value||new Date().toISOString().slice(0,10),method:$('method').value});save();closeModal();$('desc').value='';$('value').value='';render()}
 async function readReceipt(file){
  if(!file)return;
- const btn=document.querySelector('button[onclick="document.getElementById(\'receiptInput\').click()"]');
+ const btn=document.querySelector('button[onclick="document.getElementById(\\'receiptInput\\').click()"]');
  if(btn){btn.disabled=true;btn.textContent='⏳ Lendo comprovante...'}
  try{
-  if(!window.Tesseract){await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';s.onload=resolve;s.onerror=()=>reject(new Error('Leitor indisponível'));document.head.appendChild(s)})}
-  const result=await Tesseract.recognize(file,'por');
-  const txt=result.data.text||'';
-  const matches=[...txt.matchAll(/R\$\s*([0-9.]+,[0-9]{2})/gi)];
-  const vals=matches.map(m=>Number(m[1].replace(/\./g,'').replace(',','.')));
-  const amount=vals.length?Math.max(...vals):null;
-  const dm=txt.match(/([0-3]?\d)[/.-]([01]?\d)[/.-](20\d{2})/);
+  const txt=await readChatImage(file);
+  const candidates=parseBRLValues(txt);
+  const unique=[...new Set(candidates.map(x=>x.value))];
+  const dm=txt.match(/([0-3]?\\d)[/.-]([01]?\\d)[/.-](20\\d{2})/);
   const date=dm?dm[3]+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0'):new Date().toISOString().slice(0,10);
-  openModal('out');$('desc').value='Compra via comprovante';$('method').value=/pix/i.test(txt)?'Pix':'Outro';$('date').value=date;
-  if(amount!==null)$('value').value=amount.toFixed(2).replace('.',',');
-  alert(amount!==null?'Valor identificado: '+br(amount)+'. Confira os campos antes de salvar.':'Não identifiquei o valor com segurança. Digite-o manualmente.');
+  if(unique.length!==1){
+   alert(unique.length?'Encontrei mais de um valor possível. Para evitar registrar o valor errado, confira o comprovante e digite o valor manualmente.':'Não identifiquei um valor com segurança. Confira o comprovante e digite o valor manualmente.');
+   openModal('out');$('desc').value='Comprovante (conferir valor)';$('date').value=date;return;
+  }
+  const amount=unique[0];
+  openModal('out');$('desc').value=/pix/i.test(txt)?'Comprovante Pix':'Compra via comprovante';$('method').value=/pix/i.test(txt)?'Pix':'Outro';$('date').value=date;
+  $('value').value=amount.toFixed(2).replace('.',',');
+  alert('Valor identificado: '+br(amount)+'. Confira os campos antes de salvar.');
  }catch(e){alert('Não consegui ler esse print. Tente uma imagem mais nítida ou preencha manualmente. '+(e.message||''))}
  finally{if(btn){btn.disabled=false;btn.textContent='📷 Adicionar gasto por print'}$('receiptInput').value=''}
 }
@@ -198,6 +200,8 @@ function amountNearLabel(text,labelPattern){
  // O valor pode ficar na mesma linha ou nas linhas imediatamente seguintes.
  for(let distance=0;distance<=4&&idx+distance<lines.length;distance++){
   const line=lines[idx+distance];
+  const otherSection=normalizeOCRText(line);
+  if(distance>0&&/(KAUA\\s+BARBOSA|OUTROS\\s+LANCAMENTOS)/.test(otherSection)&&!labelPattern.test(otherSection))break;
   for(const item of parseBRLValues(line))candidates.push({...item,distance});
  }
  if(!candidates.length)return null;
