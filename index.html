@@ -184,8 +184,19 @@ async function readChatImage(file){
   }
  }
  if(!results.length)throw new Error('Não foi possível processar a imagem.');
- results.sort((a,b)=>b.score-a.score);
- return results[0].text;
+ // Junta o texto de todas as leituras (original/ampliada e modos 6/11).
+ // Antes era escolhida apenas a leitura com maior pontuação, descartando valores
+ // que apareciam corretamente em outra tentativa.
+ const seen=new Set(),merged=[];
+ results.forEach(result=>{
+  String(result.text||'').split(/\\r?\\n/).forEach(line=>{
+   const clean=line.trim();
+   if(!clean)return;
+   const key=normalizeOCRText(clean).replace(/\\s+/g,' ');
+   if(!seen.has(key)){seen.add(key);merged.push(clean)}
+  });
+ });
+ return merged.join('\\n');
 }
 function normalizeOCRText(value){
  return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
