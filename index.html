@@ -11,7 +11,7 @@
 <div class="app">
 <header class="top"><div class="brand">Kauã <span>Invest</span></div><button class="icon" onclick="openModal()">＋</button></header>
 <section class="hero"><div class="eyebrow">Saldo disponível</div><div id="balance" class="balance">R$ 0,00</div><div class="small">Seu painel financeiro, salvo neste dispositivo.</div><div class="row" style="margin-top:16px"><div class="mini"><div class="eyebrow">Entradas</div><div id="income" class="v positive">R$ 0,00</div></div><div class="mini"><div class="eyebrow">Saídas</div><div id="expense" class="v negative">R$ 0,00</div></div></div></section>
-<div class="actions"><button class="action" onclick="openModal('out')">− Adicionar gasto</button><button class="action alt" onclick="openModal('in')">＋ Entrada</button></div>
+<div class="actions"><button class="action" onclick="openModal('out')">− Adicionar gasto</button><button class="action alt" onclick="openModal('in')">＋ Entrada</button></div><button class="secondary" style="margin:0 0 14px;background:#17243d;border-color:#30466f" onclick="document.getElementById('receiptInput').click()">📷 Adicionar gasto por print</button>
 <div class="grid"><div class="card"><div class="title">💳 Cartão</div><div id="cardTotal" class="big">R$ 0,00</div><div id="cardSub" class="small">0 lançamentos</div></div><div class="card"><div class="title">📅 Próximas</div><div id="upcoming" class="big">R$ 0,00</div><div class="small">contas planejadas</div></div></div>
 <div class="tabs"><button class="tab active" onclick="showSection('home',this)">Visão geral</button><button class="tab" onclick="showSection('entries',this)">Lançamentos</button><button class="tab" onclick="showSection('pots',this)">Potes</button><button class="tab" onclick="showSection('bills',this)">Contas</button><button class="tab" onclick="showSection('settings',this)">Dados</button></div>
 <section id="home"><div class="card section"><div class="title">📊 Gastos por categoria</div><canvas id="chart" width="500" height="220"></canvas><div id="stats"></div></div><div class="card section"><div class="title">🧾 Últimos lançamentos</div><div id="recent"></div></div><div class="notice">💡 <b>Resumo:</b> acompanhe o que entra, o que sai e quanto está comprometido. Os dados ficam no aparelho e podem ser exportados a qualquer momento.</div></section>
@@ -22,7 +22,7 @@
 </div>
 <nav class="nav"><button class="active" onclick="showSection('home',this)"><b>⌂</b>Início</button><button onclick="openModal('out')"><b>＋</b>Adicionar</button><button onclick="showSection('bills',this)"><b>🔔</b>Contas</button><button onclick="showSection('settings',this)"><b>⚙</b>Dados</button></nav>
 <div class="modal" id="modal"><div class="sheet"><button class="close" onclick="closeModal()">✕</button><h2 id="modalTitle">Novo lançamento</h2><div class="field"><label>Tipo</label><select id="type"><option value="out">Gasto / saída</option><option value="in">Entrada</option></select></div><div class="field"><label>Descrição</label><input id="desc" placeholder="Ex.: almoço"></div><div class="field"><label>Valor</label><input id="value" inputmode="decimal" placeholder="0,00"></div><div class="field"><label>Categoria</label><select id="cat"><option>Alimentação</option><option>Transporte</option><option>Lazer</option><option>Contas</option><option>Compras</option><option>Pessoal</option><option>Saúde</option><option>Educação</option><option>Outros</option></select></div><div class="field"><label>Data</label><input id="date" type="date"></div><div class="field"><label>Forma de pagamento</label><select id="method"><option>Débito</option><option>Pix</option><option>Dinheiro</option><option>Cartão</option><option>Outro</option></select></div><button class="save" onclick="saveEntry()">Salvar lançamento</button></div></div>
-<input id="fileInput" type="file" accept="application/json" class="hidden">
+<input id="fileInput" type="file" accept="application/json" class="hidden"><input id="receiptInput" type="file" accept="image/*" class="hidden">
 <script>
 const initial=[['Transporte','Transporte',-12.60,'2026-09-01','Débito'],['Churrasco','Alimentação',-104,'2026-09-02','Pix'],['Davi / bolos','Alimentação',-50,'2026-09-03','Pix'],['Claudia','Pessoal',-16,'2026-09-03','Pix'],['Havan','Compras',-59.32,'2026-09-04','Cartão'],['Vivo','Contas',-71,'2026-09-05','Débito'],['Juliana','Pessoal',-45,'2026-09-06','Pix'],['Boticário','Compras',-11.94,'2026-09-06','Cartão'],['Nubank','Contas',-368.61,'2026-09-07','Débito'],['Eliane','Pessoal',-63.73,'2026-09-08','Pix'],['Alessandra','Pessoal',-86.58,'2026-09-08','Pix'],['Fight Box','Lazer',-181,'2026-09-09','Cartão']];
 let entries=JSON.parse(localStorage.getItem('kaua_entries_v2')||'null')||initial.map(e=>({desc:e[0],cat:e[1],value:e[2],date:e[3],method:e[4]}));
@@ -64,6 +64,26 @@ function renderPots(){$('potsList').innerHTML=pots.map((p,i)=>{let pct=p.target?
 function draw(){const c=$('chart'),x=c.getContext('2d'),d=devicePixelRatio||1;c.width=c.clientWidth*d;c.height=220*d;x.scale(d,d);const map={};entries.filter(e=>e.value<0).forEach(e=>map[e.cat]=(map[e.cat]||0)-e.value);const vals=Object.values(map),labels=Object.keys(map),total=vals.reduce((a,b)=>a+b,0),w=c.clientWidth,h=220;if(!total){x.fillStyle='#8e96a6';x.font='14px -apple-system';x.textAlign='center';x.fillText('Adicione gastos para ver o gráfico',w/2,110);$('stats').innerHTML='';return}let start=-Math.PI/2,cx=w/2,cy=88,r=65;vals.forEach((v,i)=>{let a=v/total*Math.PI*2;x.beginPath();x.moveTo(cx,cy);x.arc(cx,cy,r,start,start+a);x.closePath();x.fillStyle=`hsl(${215+i*38} 75% ${58-i*2}%)`;x.fill();start+=a});x.fillStyle='#f6f7fb';x.font='700 16px -apple-system';x.fillText(br(total),cx,cy+5);x.fillStyle='#8e96a6';x.font='12px -apple-system';x.fillText('gastos',cx,cy+22);$('stats').innerHTML=labels.map((l,i)=>`<div class="stat"><span>${esc(l)}</span><b>${br(vals[i])}</b></div>`).join('')}
 function openModal(type){$('modal').style.display='flex';$('type').value=type||'out';$('modalTitle').textContent=$('type').value==='in'?'Nova entrada':'Novo gasto';$('date').value=new Date().toISOString().slice(0,10)}function closeModal(){$('modal').style.display='none'}$('type').addEventListener('change',()=>{$('modalTitle').textContent=$('type').value==='in'?'Nova entrada':'Novo gasto'});
 function saveEntry(){let desc=$('desc').value.trim(),v=parseFloat($('value').value.replace(/\./g,'').replace(',','.'));if(!desc||!Number.isFinite(v)||v<=0){alert('Preencha descrição e valor.');return}let sign=$('type').value==='in'?1:-1;entries.push({desc,cat:$('cat').value,value:sign*v,date:$('date').value||new Date().toISOString().slice(0,10),method:$('method').value});save();closeModal();$('desc').value='';$('value').value='';render()}
+async function readReceipt(file){
+ if(!file)return;
+ const btn=document.querySelector('button[onclick="document.getElementById(\'receiptInput\').click()"]');
+ if(btn){btn.disabled=true;btn.textContent='⏳ Lendo comprovante...'}
+ try{
+  if(!window.Tesseract){await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';s.onload=resolve;s.onerror=()=>reject(new Error('Leitor indisponível'));document.head.appendChild(s)})}
+  const result=await Tesseract.recognize(file,'por');
+  const txt=result.data.text||'';
+  const matches=[...txt.matchAll(/R\$\s*([0-9.]+,[0-9]{2})/gi)];
+  const vals=matches.map(m=>Number(m[1].replace(/\./g,'').replace(',','.')));
+  const amount=vals.length?Math.max(...vals):null;
+  const dm=txt.match(/([0-3]?\d)[/.-]([01]?\d)[/.-](20\d{2})/);
+  const date=dm?dm[3]+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0'):new Date().toISOString().slice(0,10);
+  openModal('out');$('desc').value='Compra via comprovante';$('method').value=/pix/i.test(txt)?'Pix':'Outro';$('date').value=date;
+  if(amount!==null)$('value').value=amount.toFixed(2).replace('.',',');
+  alert(amount!==null?'Valor identificado: '+br(amount)+'. Confira os campos antes de salvar.':'Não identifiquei o valor com segurança. Digite-o manualmente.');
+ }catch(e){alert('Não consegui ler esse print. Tente uma imagem mais nítida ou preencha manualmente. '+(e.message||''))}
+ finally{if(btn){btn.disabled=false;btn.textContent='📷 Adicionar gasto por print'}$('receiptInput').value=''}
+}
+$('receiptInput').addEventListener('change',e=>readReceipt(e.target.files[0]));
 function deleteEntry(i){if(confirm('Excluir este lançamento?')){entries.splice(i,1);save();render()}}
 function addPot(){let name=prompt('Nome do pote:');if(!name)return;let target=parseFloat(prompt('Meta do pote (R$):','500').replace(',','.'));if(!Number.isFinite(target)||target<=0)return;pots.push({name,target,current:0});save();render()}
 function depositPot(i){let v=parseFloat(prompt('Quanto adicionar ao pote?','50').replace(',','.'));if(!Number.isFinite(v)||v<=0)return;pots[i].current+=v;save();render()}
