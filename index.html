@@ -134,11 +134,17 @@ async function readChatImage(file){
  return result.data.text||'';
 }
 function confirmChatBill(name,value,due){
- chatReply('Parece ser uma fatura de cartão. Identifiquei: '+name+' · total '+br(value)+(due?' · vencimento '+due.split('-').reverse().join('/'):'')+'. Posso cadastrar em Contas a pagar?');
- const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;margin-top:10px';
- const yes=document.createElement('button');yes.className='action';yes.textContent='Confirmar fatura';yes.onclick=()=>{bills.push({name,value,due:due||new Date().toISOString().slice(0,10),recurring:false,paid:false});save();render();actions.remove();chatReply('Fatura cadastrada em Contas a pagar. Confira o vencimento e os dados na Carteira.')};
- const no=document.createElement('button');no.className='secondary';no.textContent='Cancelar';no.onclick=()=>{actions.remove();chatReply('Tudo bem, não cadastrei a fatura.')};
- actions.append(yes,no);$('chatMessages').appendChild(actions);
+ chatReply('Confira os dados da fatura. O leitor pode confundir algum algarismo; corrija o total antes de confirmar.');
+ const panel=document.createElement('div');panel.className='notice';panel.style.cssText='display:grid;gap:9px;margin-top:8px';
+ const title=document.createElement('div');title.textContent=name;title.style.fontWeight='800';panel.appendChild(title);
+ const label=document.createElement('label');label.textContent='Valor total (R$)';label.style.cssText='font-size:12px;color:var(--muted)';panel.appendChild(label);
+ const amount=document.createElement('input');amount.type='number';amount.inputMode='decimal';amount.step='0.01';amount.min='0.01';amount.value=Number(value).toFixed(2);amount.style.cssText='width:100%;background:#0b111b;border:1px solid var(--line);color:#fff;padding:13px;border-radius:12px;font-size:18px;font-weight:800';panel.appendChild(amount);
+ const dueLabel=document.createElement('label');dueLabel.textContent='Vencimento (opcional)';dueLabel.style.cssText='font-size:12px;color:var(--muted)';panel.appendChild(dueLabel);
+ const date=document.createElement('input');date.type='date';date.value=due||'';date.style.cssText='width:100%;background:#0b111b;border:1px solid var(--line);color:#fff;padding:12px;border-radius:12px';panel.appendChild(date);
+ const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px';
+ const yes=document.createElement('button');yes.className='action';yes.textContent='Confirmar fatura';yes.onclick=()=>{const v=Number(amount.value);if(!Number.isFinite(v)||v<=0){alert('Digite um valor válido.');return}bills.push({name,value:v,due:date.value||new Date().toISOString().slice(0,10),recurring:false,paid:false});save();render();panel.remove();chatReply('Fatura cadastrada em Contas a pagar com o valor '+br(v)+'. Confira os dados na Carteira.')};
+ const no=document.createElement('button');no.className='secondary';no.textContent='Cancelar';no.onclick=()=>{panel.remove();chatReply('Tudo bem, não cadastrei a fatura.')};
+ actions.append(yes,no);panel.appendChild(actions);$('chatMessages').appendChild(panel);$('chatMessages').scrollTop=$('chatMessages').scrollHeight;
 }
 function confirmChatExpense(desc,value){
  const cat=/mercado|lanche|almo[cç]|comida|restaurante|padaria/.test(desc.toLowerCase())?'Alimentação':/ailos|cart[aã]o|fatura|conta/.test(desc.toLowerCase())?'Contas':'Outros';
