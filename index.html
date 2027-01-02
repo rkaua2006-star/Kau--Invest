@@ -336,6 +336,30 @@ function confirmChatAdjustment(value){
  const yes=document.createElement('button');yes.className='action';yes.textContent='Confirmar ajuste';yes.onclick=()=>{entries.push({desc:'Ajuste de saldo inicial',cat:'Ajuste',method:'Saldo inicial',value:-amount,date:new Date().toISOString().slice(0,10),kind:'adjustment'});save();render();actions.remove();chatReply('Saldo inicial negativo registrado. O valor foi aplicado ao saldo sem inflar seus gastos.')};
  const no=document.createElement('button');no.className='secondary';no.textContent='Cancelar';no.onclick=()=>{actions.remove();chatReply('Cancelado. Não alterei seu saldo.')};actions.append(yes,no);$('chatMessages').appendChild(actions);
 }
+function confirmFinancialBatch(data){
+ const lines=['Saldo Ailos: −'+br(data.negative),'Reserva: '+br(data.reserve),'Contas a pagar: '+br(data.bills.reduce((a,b)=>a+b.value,0))];
+ const panel=document.createElement('div');panel.className='notice';panel.style.cssText='display:grid;gap:10px;margin-top:8px';
+ const title=document.createElement('div');title.textContent='Confira o resumo financeiro';title.style.fontWeight='800';panel.appendChild(title);
+ const summary=document.createElement('div');summary.style.whiteSpace='pre-line';summary.textContent=lines.join('\n')+'\n\n'+data.bills.map(b=>'• '+b.name+' — '+br(b.value)).join('\n');panel.appendChild(summary);
+ const note=document.createElement('div');note.className='small';note.textContent='As contas serão cadastradas como pendentes, sem virar gastos pagos. A reserva ficará separada. O saldo da conta será ajustado para o valor informado.';panel.appendChild(note);
+ const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
+ const yes=document.createElement('button');yes.className='action';yes.textContent='Confirmar e cadastrar tudo';yes.onclick=()=>{
+  const base=entries.filter(e=>e.kind!=='adjustment').reduce((sum,e)=>sum+Number(e.value||0),0);
+  entries=entries.filter(e=>e.kind!=='adjustment');
+  entries.push({desc:'Ajuste de saldo atual Ailos',cat:'Ajuste',method:'Saldo inicial',value:data.negative-base,date:new Date().toISOString().slice(0,10),kind:'adjustment'});
+  const reserve=pots.find(p=>/reserva/i.test(String(p.name||'')));
+  if(reserve){reserve.current=data.reserve;reserve.target=Math.max(Number(reserve.target||0),data.reserve)}
+  else pots.push({name:'Reserva financeira',target:data.reserve,current:data.reserve});
+  let added=0;
+  data.bills.forEach(item=>{
+   const exists=bills.some(b=>!b.paid&&String(b.name||'').toLowerCase()===item.name.toLowerCase()&&Math.abs(Number(b.value)-item.value)<0.005);
+   if(!exists){bills.push({name:item.name,value:item.value,due:new Date().toISOString().slice(0,10),recurring:false,paid:false,source:'chat-batch'});added++}
+  });
+  save();render();panel.remove();chatReply('Cadastro concluído: saldo Ailos ajustado para '+br(data.negative)+', reserva de '+br(data.reserve)+' e '+added+' conta(s) pendente(s) adicionada(s). Contas já cadastradas não foram duplicadas.');
+ };
+ const no=document.createElement('button');no.className='secondary';no.textContent='Cancelar';no.onclick=()=>{panel.remove();chatReply('Cancelado. Nenhuma alteração foi salva.')};
+ actions.append(yes,no);panel.appendChild(actions);$('chatMessages').appendChild(panel);$('chatMessages').scrollTop=$('chatMessages').scrollHeight;
+}
 async function sendChat(){
  const input=$('chatInput'),raw=input.value.trim(),photo=chatPhotoFile,photoUrl=chatPhotoUrl;
  if(!raw&&!photo)return;input.value='';
@@ -353,6 +377,22 @@ async function sendChat(){
  }else chatBubble(raw,'user');
  if(!raw){chatReply('Recebi a foto. Escreva o que ela representa e, se for uma fatura, posso tentar identificar o total e o vencimento.');return;}
  const q=raw.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ // Cadastro financeiro em lote: saldo negativo, reserva e contas pendentes.
+ if(/saldo negativo do ailos/i.test(raw)&&/fatura.*ailos/i.test(raw)&&/empr[eé]stimo.*nubank/i.test(raw)){
+  const amountFor=(label)=>{const lines=raw.split(/\r?\n/);const line=lines.find(x=>label.test(x));if(!line)return null;const vals=parseBRLValues(line);return vals.length?vals[0].value:null};
+  const negative=amountFor(/saldo negativo.*ailos/i),reserve=amountFor(/dinheiro guardado|reserva/i);
+  const specs=[
+   [/fatura.*ailos/i,'Fatura cartão Ailos'],
+   [/fatura.*nubank/i,'Fatura cartão Nubank'],
+   [/empr[eé]stimo.*nubank/i,'Empréstimo Nubank'],
+   [/mma/i,'MMA'],[/havan/i,'Havan'],[/internet/i,'Internet'],[/mãe|mae/i,'Mãe']
+  ];
+  const items=specs.map(([re,name])=>({name,value:amountFor(re)}));
+  if(negative!==null&&reserve!==null&&items.every(x=>x.value!==null)){
+   confirmFinancialBatch({negative:-Math.abs(negative),reserve,bills:items});return;
+  }
+  chatReply('Não consegui identificar todos os valores do resumo. Confira se cada conta está em uma linha separada, com o valor em R$.');return;
+ }
  const now=new Date(),monthStart=new Date(now.getFullYear(),now.getMonth(),1),nextMonth=new Date(now.getFullYear(),now.getMonth()+1,1);
  const monthEntries=entries.filter(e=>{const d=new Date(String(e.date||'')+'T12:00:00');return d>=monthStart&&d<nextMonth});
  const monthExpenses=-monthEntries.filter(e=>e.kind!=='adjustment'&&Number(e.value)<0).reduce((a,e)=>a+Number(e.value),0);
