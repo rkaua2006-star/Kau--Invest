@@ -95,23 +95,15 @@ function openModal(type){$('modal').style.display='flex';$('type').value=type||'
 function saveEntry(){let desc=$('desc').value.trim(),v=parseFloat($('value').value.replace(/\./g,'').replace(',','.'));if(!desc||!Number.isFinite(v)||v<=0){alert('Preencha descrição e valor.');return}let sign=$('type').value==='in'?1:-1;entries.push({desc,cat:$('cat').value,value:sign*v,date:$('date').value||new Date().toISOString().slice(0,10),method:$('method').value});save();closeModal();$('desc').value='';$('value').value='';render()}
 async function readReceipt(file){
  if(!file)return;
- const btn=document.querySelector('button[onclick="document.getElementById(\'receiptInput\').click()"]');
- if(btn){btn.disabled=true;btn.textContent='⏳ Lendo comprovante...'}
+ const btn=document.querySelector('button[onclick="document.getElementById(\\'receiptInput\\').click()"]');
+ if(btn){btn.disabled=true;btn.textContent='⏳ Analisando print...'}
  try{
+  showSection('chat');
+  chatBubble('Print enviado para análise.','user');
+  chatBubble('Lendo e organizando as movimentações...','bot');
   const txt=await readChatImage(file);
-  const candidates=parseBRLValues(txt);
-  const unique=[...new Set(candidates.map(x=>x.value))];
-  const dm=txt.match(/([0-3]?\d)[/.-]([01]?\d)[/.-](20\d{2})/);
-  const date=dm?dm[3]+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0'):new Date().toISOString().slice(0,10);
-  if(unique.length!==1){
-   alert(unique.length?'Encontrei mais de um valor possível. Para evitar registrar o valor errado, confira o comprovante e digite o valor manualmente.':'Não identifiquei um valor com segurança. Confira o comprovante e digite o valor manualmente.');
-   openModal('out');$('desc').value='Comprovante (conferir valor)';$('date').value=date;return;
-  }
-  const amount=unique[0];
-  openModal('out');$('desc').value=/pix/i.test(txt)?'Comprovante Pix':'Compra via comprovante';$('method').value=/pix/i.test(txt)?'Pix':'Outro';$('date').value=date;
-  $('value').value=amount.toFixed(2).replace('.',',');
-  alert('Valor identificado: '+br(amount)+'. Confira os campos antes de salvar.');
- }catch(e){alert('Não consegui ler esse print. Tente uma imagem mais nítida ou preencha manualmente. '+(e.message||''))}
+  chooseOCRTransactions(txt,'Print bancário');
+ }catch(e){showSection('chat');chatReply('Não consegui analisar esse print. Tente uma captura mais nítida. '+(e.message||''))}
  finally{if(btn){btn.disabled=false;btn.textContent='📷 Adicionar gasto por print'}$('receiptInput').value=''}
 }
 $('receiptInput').addEventListener('change',e=>readReceipt(e.target.files[0]));
