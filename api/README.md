@@ -22,10 +22,10 @@ Configure no Cloudflare Worker:
 
 - `GET /health` — verificação pública.
 - `POST /v1/auth/session` — recebe `{"password":"..."}`, retorna token de sessão de 7 dias.
-- `GET /v1/state` — exige `Authorization: Bearer <token>`, retorna `entries`, `bills`, `pots`.
+- `GET /v1/state` — exige token do app ou `X-API-Key` do Xará; retorna `entries`, `bills`, `pots`.
 - `POST /v1/sync` — exige token do app; faz upsert por ID sem apagar dados remotos.
 - `POST /v1/transactions` — aceita token do app ou `X-API-Key` do Xará. Campos: `desc`, `value` (positivo entrada, negativo saída), `date` opcional, `cat` opcional, `method` opcional, `id` opcional. Use `Idempotency-Key` para repetição segura.
-- `GET /v1/summary` — exige token do app; resumo do mês atual.
+- `GET /v1/summary` — exige token do app ou `X-API-Key` do Xará; resumo do mês atual.
 
 ## Segurança / migração
 
