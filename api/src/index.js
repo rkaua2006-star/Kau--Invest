@@ -73,8 +73,9 @@ export default {
     return response({ok:true,token:await issueToken(env.SESSION_SECRET),expiresIn:604800});
   }
   const isTransactionPost=url.pathname==="/v1/transactions"&&request.method==="POST";
+  const isXaraRead=(url.pathname==="/v1/state"||url.pathname==="/v1/summary")&&request.method==="GET";
   const appAuth=await authorized(request,env,"app");
-  const xaraAuth=isTransactionPost&&await authorized(request,env,"xara");
+  const xaraAuth=(isTransactionPost||isXaraRead)&&await authorized(request,env,"xara");
   if(!appAuth&&!xaraAuth) return fail("Não autorizado.",401);
   if(url.pathname==="/v1/state"&&request.method==="GET") {
     const [entries,bills,pots]=await Promise.all([
