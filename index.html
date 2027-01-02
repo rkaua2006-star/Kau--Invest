@@ -452,5 +452,5 @@ async function sendChat(){
 }
 $('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat()});
 
-if($('cloudApiUrl'))$('cloudApiUrl').value=localStorage.getItem('kaua_cloud_api_v1')||'';render();window.addEventListener('resize',draw);setTimeout(checkBillNotifications,1200);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js');
+if($('cloudApiUrl'))$('cloudApiUrl').value=localStorage.getItem('kaua_cloud_api_v1')||'';render();if(localStorage.getItem('kaua_cloud_token_v1'))refreshCloud();window.addEventListener('resize',draw);setTimeout(checkBillNotifications,1200);if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js');
 </script></body></html>
