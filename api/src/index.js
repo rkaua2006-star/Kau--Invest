@@ -95,7 +95,7 @@ export default {
         batch.push(env.DB.prepare(`INSERT INTO ${table}(id,data,created_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`).bind(id,JSON.stringify({...item,id}),new Date().toISOString()));
       }
     }
-    if(batch.length) await env.DB.batch(batch);
+    for(let i=0;i<batch.length;i+=50) await env.DB.batch(batch.slice(i,i+50));
     return response({ok:true,saved:batch.length,note:"Sincronização por inclusão/atualização; nenhum registro remoto foi apagado."});
   }
   if(url.pathname==="/v1/transactions"&&request.method==="POST") {
