@@ -95,7 +95,7 @@ function openModal(type){$('modal').style.display='flex';$('type').value=type||'
 function saveEntry(){let desc=$('desc').value.trim(),v=parseFloat($('value').value.replace(/\./g,'').replace(',','.'));if(!desc||!Number.isFinite(v)||v<=0){alert('Preencha descrição e valor.');return}let sign=$('type').value==='in'?1:-1;entries.push({desc,cat:$('cat').value,value:sign*v,date:$('date').value||new Date().toISOString().slice(0,10),method:$('method').value});save();closeModal();$('desc').value='';$('value').value='';render()}
 async function readReceipt(file){
  if(!file)return;
- const btn=document.querySelector('button[onclick="document.getElementById(\\'receiptInput\\').click()"]');
+ const btn=document.querySelector('button[onclick*="receiptInput"]');
  if(btn){btn.disabled=true;btn.textContent='⏳ Analisando print...'}
  try{
   showSection('chat');
