@@ -46,6 +46,20 @@ body{background:radial-gradient(ellipse at 50% -15%,#18243b 0,transparent 42%),v
 const initial=[['Transporte','Transporte',-12.60,'2026-09-01','Débito'],['Churrasco','Alimentação',-104,'2026-09-02','Pix'],['Davi / bolos','Alimentação',-50,'2026-09-03','Pix'],['Claudia','Pessoal',-16,'2026-09-03','Pix'],['Havan','Compras',-59.32,'2026-09-04','Cartão'],['Vivo','Contas',-71,'2026-09-05','Débito'],['Juliana','Pessoal',-45,'2026-09-06','Pix'],['Boticário','Compras',-11.94,'2026-09-06','Cartão'],['Nubank','Contas',-368.61,'2026-09-07','Débito'],['Eliane','Pessoal',-63.73,'2026-09-08','Pix'],['Alessandra','Pessoal',-86.58,'2026-09-08','Pix'],['Fight Box','Lazer',-181,'2026-09-09','Cartão']];
 let entries=JSON.parse(localStorage.getItem('kaua_entries_v2')||'null')||initial.map(e=>({desc:e[0],cat:e[1],value:e[2],date:e[3],method:e[4]}));
 let bills=JSON.parse(localStorage.getItem('kaua_bills_v1')||'null')||[];
+
+const repairBatchValues={'Fatura cartão Ailos':2631.72,'Fatura cartão Nubank':281,'Empréstimo Nubank':381,'MMA':191,'Havan':121,'Internet':75,'Mãe':500};
+let repairedBills=false;
+for(const [name,value] of Object.entries(repairBatchValues)){
+ const wrong=bills.filter(b=>b.source==='chat-batch'&&String(b.name||'').toLowerCase()===name.toLowerCase()&&Math.abs(Number(b.value)-595.75)<0.005);
+ if(wrong.length){
+  const alreadyCorrect=bills.some(b=>String(b.name||'').toLowerCase()===name.toLowerCase()&&Math.abs(Number(b.value)-value)<0.005);
+  if(alreadyCorrect){bills=bills.filter(b=>!wrong.includes(b));}
+  else {wrong[0].value=value;bills=bills.filter(b=>!wrong.slice(1).includes(b));}
+  repairedBills=true;
+ }
+}
+if(repairedBills)localStorage.setItem('kaua_bills_v1',JSON.stringify(bills));
+
 let pots=JSON.parse(localStorage.getItem('kaua_pots_v2')||'null')||[{name:'Contas / obrigações',target:900,current:0},{name:'Dia a dia',target:700,current:0},{name:'Lazer',target:300,current:0},{name:'Reserva',target:300,current:333},{name:'Objetivos',target:332,current:0},{name:'Guardar',target:400,current:0}];
 const $=id=>document.getElementById(id);const br=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});const save=()=>{localStorage.setItem('kaua_entries_v2',JSON.stringify(entries));localStorage.setItem('kaua_pots_v2',JSON.stringify(pots));localStorage.setItem('kaua_bills_v1',JSON.stringify(bills))};
 function totals(){let normal=entries.filter(e=>e.kind!=='adjustment'),income=normal.filter(e=>e.value>0).reduce((a,e)=>a+e.value,0),expense=-normal.filter(e=>e.value<0).reduce((a,e)=>a+e.value,0),adjustments=entries.filter(e=>e.kind==='adjustment').reduce((a,e)=>a+Number(e.value||0),0);return {income,expense,balance:income-expense+adjustments,adjustments}}
