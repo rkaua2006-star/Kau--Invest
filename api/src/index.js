@@ -72,8 +72,10 @@ export default {
     if(!safeEqual(String(body.password||""),env.APP_PASSWORD)) return fail("Senha incorreta.",401);
     return response({ok:true,token:await issueToken(env.SESSION_SECRET),expiresIn:604800});
   }
-  const isXara=url.pathname==="/v1/transactions"&&request.method==="POST";
-  if(!await authorized(request,env,isXara?"xara":"app")) return fail("Não autorizado.",401);
+  const isTransactionPost=url.pathname==="/v1/transactions"&&request.method==="POST";
+  const appAuth=await authorized(request,env,"app");
+  const xaraAuth=isTransactionPost&&await authorized(request,env,"xara");
+  if(!appAuth&&!xaraAuth) return fail("Não autorizado.",401);
   if(url.pathname==="/v1/state"&&request.method==="GET") {
     const [entries,bills,pots]=await Promise.all([
       env.DB.prepare("SELECT data FROM entries ORDER BY date DESC, created_at DESC").all(),
