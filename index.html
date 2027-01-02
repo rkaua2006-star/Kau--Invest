@@ -229,18 +229,74 @@ function amountNearLabel(text,labelPattern){
  candidates.sort((a,b)=>a.distance-b.distance||a.index-b.index);
  return candidates[0].value;
 }
-function chooseOCRAmount(values,description){
- const unique=[...new Map(values.filter(v=>Number.isFinite(v.value)&&v.value>0).map(v=>[v.value,v])).values()];
- if(!unique.length){chatReply('Não encontrei valores legíveis nessa imagem. Nada foi registrado.');return}
- chatReply('Encontrei estes valores na imagem. Selecione exatamente qual deseja registrar:');
- const panel=document.createElement('div');panel.className='notice';panel.style.cssText='display:grid;gap:10px;margin-top:8px';
- const label=document.createElement('label');label.textContent='Valor identificado';panel.appendChild(label);
- const select=document.createElement('select');select.style.cssText='width:100%;background:#0b111b;border:1px solid var(--line);color:#fff;padding:13px;border-radius:12px;font-size:16px';
- unique.forEach((item,i)=>{const op=document.createElement('option');op.value=String(item.value);const context=String(item.context||'').trim().slice(0,58);op.textContent=br(item.value)+' · '+(context||('opção '+(i+1)));select.appendChild(op)});panel.appendChild(select);
+function classifyBankLine(line){
+ const n=normalizeOCRText(line);
+ if(/SALDO|LIMITE|DISPONIVEL|CREDITO DISPONIVEL|TOTAL DA FATURA|VALOR TOTAL DA FATURA|PAGAMENTO MINIMO|VENCIMENTO|FATURA FECHADA|SALDO ANTERIOR|SALDO FINAL/.test(n))return {skip:true};
+ const income=/PIX RECEBIDO|TRANSFERENCIA RECEBIDA|TED RECEBIDA|DOC RECEBIDO|DEPOSITO|SALARIO|RENDIMENTO|ESTORNO|CASHBACK|VALOR RECEBIDO|CREDITO EM CONTA/.test(n);
+ const expense=/PIX ENVIADO|PIX REALIZADO|COMPRA|PAGAMENTO|DEBITO|SAQUE|TRANSFERENCIA ENVIADA|TED ENVIADA|BOLETO/.test(n);
+ const kind=income&&!expense?'income':'expense';
+ let cat='Outros';
+ if(/MERCADO|SUPERMERCADO|RESTAURANTE|LANCH|PADARIA|IFOOD|ALIMENT/.test(n))cat='Alimentação';
+ else if(/UBER|99APP|POSTO|COMBUST|GASOLINA|ONIBUS|TRANSPORTE/.test(n))cat='Transporte';
+ else if(/NETFLIX|SPOTIFY|CINEMA|STEAM|PLAYSTATION|BAR |SHOW|LAZER/.test(n))cat='Lazer';
+ else if(/FARMACIA|DROGARIA|HOSPITAL|CLINICA|MEDIC/.test(n))cat='Saúde';
+ else if(/ROUPA|LOJA|SHOPPING|HAVAN|MAGAZINE|AMAZON|MERCADOLIVRE/.test(n))cat='Compras';
+ else if(/ALUGUEL|ENERGIA|CELESC|AGUA|INTERNET|TELEFONE|FATURA|BOLETO/.test(n))cat='Contas';
+ const dm=n.match(/([0-3]?\d)[/.-]([01]?\d)(?:[/.-](20\d{2}|\d{2}))?/);
+ let date=new Date().toISOString().slice(0,10);
+ if(dm){let year=dm[3]?(dm[3].length===2?'20'+dm[3]:dm[3]):String(new Date().getFullYear());date=year+'-'+dm[2].padStart(2,'0')+'-'+dm[1].padStart(2,'0')}
+ let desc=line.replace(/(?:R\$\s*)?[-+]?\d[\d.\s]*[,\.]\d{2}/g,' ').replace(/([0-3]?\d)[/.-]([01]?\d)(?:[/.-](?:20\d{2}|\d{2}))?/g,' ').replace(/[|•·]/g,' ').replace(/\s+/g,' ').trim();
+ desc=desc.replace(/^(PIX (?:RECEBIDO|ENVIADO|REALIZADO)|COMPRA (?:NO|EM)|PAGAMENTO)\s*/i,'').trim();
+ if(desc.length<2)desc=income?'Entrada identificada':'Movimentação identificada';
+ return {skip:false,kind,cat,date,desc};
+}
+function chooseOCRTransactions(text,description){
+ const candidates=[],seen=new Set();
+ String(text||'').split(/\r?\n/).forEach(line=>{
+  const values=parseBRLValues(line),meta=classifyBankLine(line);
+  if(meta.skip||!values.length)return;
+  values.forEach(item=>{
+   const key=[meta.date,meta.desc,item.value,meta.kind].join('|').toLowerCase();
+   if(seen.has(key))return;seen.add(key);
+   candidates.push({...meta,value:item.value,sourceLine:line.trim()});
+  });
+ });
+ if(!candidates.length){
+  const all=parseBRLValues(text);
+  chatReply(all.length?'Encontrei valores, mas não consegui associá-los com segurança a movimentações. Não registrei nada.':'Não encontrei valores legíveis nesse print. Nada foi registrado.');
+  return;
+ }
+ chatReply('Analisei o print e separei as movimentações que parecem estar nele. Confira a descrição e marque somente o que deseja importar. Saldo, limite e totais informativos são ignorados.');
+ const panel=document.createElement('div');panel.className='notice';panel.style.cssText='display:grid;gap:9px;margin-top:8px';
+ const heading=document.createElement('b');heading.textContent=candidates.length+' possível(is) movimentação(ões)';panel.appendChild(heading);
+ const controls=[];
+ candidates.forEach(item=>{
+  const wrap=document.createElement('label');wrap.style.cssText='display:flex;gap:9px;align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:12px;background:#0d1420';
+  const check=document.createElement('input');check.type='checkbox';check.checked=true;check.style.cssText='width:18px;height:18px;flex:none;margin-top:3px';
+  const body=document.createElement('div');body.style.cssText='min-width:0;flex:1';
+  const top=document.createElement('div');top.style.cssText='display:flex;justify-content:space-between;gap:8px;font-weight:750';
+  const name=document.createElement('span');name.textContent=item.desc;name.style.cssText='overflow-wrap:anywhere';
+  const amount=document.createElement('span');amount.textContent=(item.kind==='income'?'+':'−')+br(item.value);amount.style.color=item.kind==='income'?'var(--green)':'var(--red)';
+  top.append(name,amount);
+  const sub=document.createElement('div');sub.className='small';sub.textContent=item.cat+' · '+new Date(item.date+'T12:00:00').toLocaleDateString('pt-BR')+' · '+(item.kind==='income'?'Entrada provável':'Saída provável');
+  body.append(top,sub);wrap.append(check,body);panel.appendChild(wrap);controls.push({check,item});
+ });
+ const note=document.createElement('div');note.className='small';note.textContent='O OCR pode confundir linhas ou valores. Revise antes de confirmar; nada será salvo automaticamente.';panel.appendChild(note);
  const actions=document.createElement('div');actions.style.cssText='display:flex;gap:8px';
- const yes=document.createElement('button');yes.className='action';yes.textContent='Usar este valor';yes.onclick=()=>{panel.remove();confirmChatExpense(description,Number(select.value))};
- const no=document.createElement('button');no.className='secondary';no.textContent='Cancelar';no.onclick=()=>{panel.remove();chatReply('Cancelado. Não registrei nada.')};
- actions.append(yes,no);panel.appendChild(actions);$('chatMessages').appendChild(panel);
+ const yes=document.createElement('button');yes.className='action';yes.textContent='Importar selecionados';yes.onclick=()=>{
+  const selected=controls.filter(x=>x.check.checked).map(x=>x.item);
+  if(!selected.length){chatReply('Nenhuma movimentação selecionada. Não salvei nada.');panel.remove();return}
+  let added=0,duplicates=0;
+  selected.forEach(item=>{
+   const value=item.kind==='income'?Math.abs(item.value):-Math.abs(item.value);
+   const duplicate=entries.some(e=>e.kind!=='adjustment'&&Number(e.value)===value&&String(e.date)===item.date&&String(e.desc||'').toLowerCase()===item.desc.toLowerCase());
+   if(duplicate){duplicates++;return}
+   entries.push({desc:item.desc,cat:item.cat,value,date:item.date,method:'Importado do print',source:'bank-screenshot'});added++;
+  });
+  save();render();panel.remove();chatReply(added+' movimentação(ões) importada(s).'+(duplicates?' '+duplicates+' possível(is) duplicata(s) ignorada(s).':'')+' Confira o painel para revisar os lançamentos.');
+ };
+ const no=document.createElement('button');no.className='secondary';no.textContent='Cancelar';no.onclick=()=>{panel.remove();chatReply('Cancelado. Não registrei nenhuma movimentação.')};
+ actions.append(yes,no);panel.appendChild(actions);$('chatMessages').appendChild(panel);$('chatMessages').scrollTop=$('chatMessages').scrollHeight;
 }
 function confirmChatBill(name,value,due,historyValue=null){
  chatReply('Confira os dados antes de salvar. Valores históricos ficam separados e não serão adicionados à dívida atual.');
@@ -299,38 +355,8 @@ async function sendChat(){
   chatBubble('Lendo a imagem...','bot');
   try{
    const text=await readChatImage(photo);
-   const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-   // O resumo Ailos tem dois campos distintos: o titular atual e os outros lançamentos.
-   // Nunca escolhe o maior valor: cada quantia precisa estar associada ao seu próprio rótulo.
-   const normalized=normalizeOCRText(text);
-   if(/KAUA\s+BARBOSA/.test(normalized)&&/OUTROS\s+LANCAMENTOS/.test(normalized)){
-    const currentValue=amountNearLabel(text,/KAUA\s+BARBOSA/);
-    const previousValue=amountNearLabel(text,/OUTROS\s+LANCAMENTOS/);
-    // Se a pessoa informar um valor e disser o que deseja registrar, priorize o comando explícito.
-    const explicitAmount=raw?parseBRLValues(raw).map(x=>x.value)[0]:null;
-    if(explicitAmount&&/(registrar|registra|lancar|lanca|adicionar|adiciona)/i.test(raw)&&/(cart[aã]o|cr[eé]dito)/i.test(raw)){
-     confirmChatExpense('Cartão Ailos',explicitAmount);return;
-    }
-    if(currentValue!==null){
-     const allAmounts=parseBRLValues(text).map(item=>({...item,context:(lines.find(line=>line.includes(item.raw))||'Valor identificado')}));
-     chooseOCRAmount(allAmounts,'Cartão Ailos');return;
-    }
-    chatReply('Reconheci o resumo do Ailos, mas não consegui confirmar o valor de KAUA BARBOSA. Não vou usar o valor de “Outros lançamentos” como dívida atual. Tente uma captura mais nítida ou confira manualmente.');
-    return;
-   }
-   const invoice=/fatura|cart[aã]o de cr[eé]dito|total a pagar|total da fatura/i.test(text+' '+raw);
-   if(invoice){
-    const candidates=[];
-    const invoiceLines=text.split(/\r?\n/).filter(line=>/total|valor a pagar|total da fatura|total desta fatura/i.test(line));
-    invoiceLines.forEach(line=>parseBRLValues(line).forEach(item=>candidates.push(item.value)));
-    if(!candidates.length)parseBRLValues(text).forEach(item=>candidates.push(item.value));
-    const allAmounts=parseBRLValues(text).map(item=>({...item,context:(lines.find(line=>line.includes(item.raw))||'Valor identificado')}));
-    const choices=allAmounts.length?allAmounts:candidates.map(value=>({value,context:'Total identificado'}));
-    if(choices.length){chooseOCRAmount(choices,/nubank/i.test(text+' '+raw)?'Cartão Nubank':/ailos/i.test(text+' '+raw)?'Cartão Ailos':'Cartão de crédito');return}
-    chatReply('Reconheci que parece ser uma fatura, mas não consegui identificar valores com segurança. Não cadastrei nada.');
-    return;
-   }
-   if(!raw){chatReply('Consegui ler a imagem. Diga se é uma compra, comprovante ou fatura e confira os dados antes de registrar.');return}
+   chooseOCRTransactions(text,raw||'Print bancário');
+   return;
   }catch(err){chatReply('Não consegui ler essa imagem agora. Confira se está nítida e tente novamente, ou digite o valor manualmente.');return}
  }else chatBubble(raw,'user');
  if(!raw){chatReply('Recebi a foto. Escreva o que ela representa e, se for uma fatura, posso tentar identificar o total e o vencimento.');return;}
