@@ -379,7 +379,7 @@ async function sendChat(){
  const q=raw.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
  // Cadastro financeiro em lote: saldo negativo, reserva e contas pendentes.
  if(/saldo negativo do ailos/i.test(raw)&&/fatura.*ailos/i.test(raw)&&/empr[eé]stimo.*nubank/i.test(raw)){
-  const amountFor=(label)=>{const lines=raw.split(/\r?\n/);const line=lines.find(x=>label.test(x));if(!line)return null;const vals=parseBRLValues(line);return vals.length?vals[0].value:null};
+  const amountFor=(label)=>{const lines=raw.split(/\r?\n/).map(x=>x.trim());const idx=lines.findIndex(x=>label.test(normalizeOCRText(x)));if(idx<0)return null;for(let j=idx;j<Math.min(lines.length,idx+6);j++){if(j>idx&&/(FATURA.*AILOS|FATURA.*NUBANK|EMPRESTIMO.*NUBANK|^MMA$|^HAVAN$|^INTERNET$|^MAE$|SALDO NEGATIVO|DINHEIRO GUARDADO|RESERVA)/.test(normalizeOCRText(lines[j])))break;const vals=parseBRLValues(lines[j]);if(vals.length)return vals[0].value;}return null};
   const negative=amountFor(/saldo negativo.*ailos/i),reserve=amountFor(/dinheiro guardado|reserva/i);
   const specs=[
    [/fatura.*ailos/i,'Fatura cartão Ailos'],
